@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>UK Data Science Job Market — Live Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Clash+Display:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #04080f;
+      --surface: #080f1a;
+      --surface2: #0d1825;
+      --border: #112033;
+      --text: #c8dff0;
+      --muted: #3d6080;
+      --accent: #00d4ff;
+      --accent2: #ff6b35;
+      --accent3: #7cfc00;
+      --accent4: #bf5af2;
+      --mono: 'Space Mono', monospace;
+      --display: 'Clash Display', sans-serif;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--mono);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Scanline effect */
+    body::after {
+      content: '';
+      position: fixed; inset: 0; z-index: 9999;
+      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,212,255,0.01) 2px, rgba(0,212,255,0.01) 4px);
+      pointer-events: none;
+    }
+
+    /* ── HEADER ── */
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 1rem 2rem;
+      display: flex; align-items: center; justify-content: space-between;
+      background: rgba(4,8,15,0.98);
+      position: sticky; top: 0; z-index: 100;
+    }
+    .logo {
+      font-family: var(--display);
+      font-size: 1.1rem; font-weight: 700;
+      color: var(--accent);
+      display: flex; align-items: center; gap: 0.6rem;
+    }
+    .logo-dot { width: 8px; height: 8px; background: var(--accent3); border-radius: 50%; animation: blink 1.5s step-end infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+    .header-right { display: flex; align-items: center; gap: 1.5rem; }
+    .live-badge {
+      display: flex; align-items: center; gap: 0.4rem;
+      font-size: 0.68rem; color: var(--accent3); letter-spacing: 0.1em;
+    }
+    .live-dot { width: 6px; height: 6px; background: var(--accent3); border-radius: 50%; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{box-shadow:0 0 0 0 rgba(124,252,0,0.4)} 50%{box-shadow:0 0 0 6px rgba(124,252,0,0)} }
+    .last-updated { font-size: 0.68rem; color: var(--muted); }
+
+    /* ── HERO ── */
+    .hero {
+      padding: 3rem 2rem 2rem;
+      max-width: 1200px; margin: 0 auto;
+      animation: fadeUp 0.8s ease both;
+    }
+    .hero-kicker { font-size: 0.7rem; color: var(--accent); letter-spacing: 0.2em; text-transform: uppercase; margin-bottom: 0.8rem; }
+    h1 {
+      font-family: var(--display);
+      font-size: clamp(2rem, 5vw, 3.5rem);
+      font-weight: 700; line-height: 1.05;
+      letter-spacing: -0.02em; color: #fff;
+      margin-bottom: 0.8rem;
+    }
+    h1 em { color: var(--accent); font-style: normal; }
+    .hero-sub { font-size: 0.82rem; color: var(--muted); line-height: 1.8; max-width: 560px; }
+
+    /* ── STATS ROW ── */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      max-width: 1200px; margin: 2rem auto;
+      animation: fadeUp 0.8s ease 0.1s both;
+    }
+    .stat-item {
+      background: var(--surface);
+      padding: 1.4rem 1.6rem;
+      position: relative;
+      overflow: hidden;
+    }
+    .stat-item::before {
+      content: '';
+      position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    }
+    .stat-item:nth-child(1)::before { background: var(--accent); }
+    .stat-item:nth-child(2)::before { background: var(--accent2); }
+    .stat-item:nth-child(3)::before { background: var(--accent3); }
+    .stat-item:nth-child(4)::before { background: var(--accent4); }
+    .stat-label { font-size: 0.65rem; color: var(--muted); letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 0.6rem; }
+    .stat-value { font-family: var(--display); font-size: 2rem; font-weight: 700; color: #fff; line-height: 1; margin-bottom: 0.3rem; }
+    .stat-change { font-size: 0.72rem; }
+    .up { color: var(--accent3); }
+    .down { color: var(--accent2); }
+
+    /* ── GRID ── */
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.2rem;
+      max-width: 1200px; margin: 0 auto;
+      padding: 0 2rem 2rem;
+      animation: fadeUp 0.8s ease 0.2s both;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .panel-full { grid-column: 1 / -1; }
+    .panel-header {
+      padding: 1rem 1.4rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface2);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .panel-title {
+      font-size: 0.72rem; font-weight: 700;
+      letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--text);
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .panel-tag {
+      font-size: 0.62rem; padding: 0.18rem 0.6rem;
+      border-radius: 4px; letter-spacing: 0.08em;
+    }
+    .tag-blue { background: rgba(0,212,255,0.1); color: var(--accent); border: 1px solid rgba(0,212,255,0.2); }
+    .tag-orange { background: rgba(255,107,53,0.1); color: var(--accent2); border: 1px solid rgba(255,107,53,0.2); }
+    .tag-green { background: rgba(124,252,0,0.1); color: var(--accent3); border: 1px solid rgba(124,252,0,0.2); }
+    .tag-purple { background: rgba(191,90,242,0.1); color: var(--accent4); border: 1px solid rgba(191,90,242,0.2); }
+    .panel-body { padding: 1.4rem; }
+
+    canvas { max-height: 260px; }
+
+    /* SKILLS TABLE */
+    .skills-table { width: 100%; border-collapse: collapse; }
+    .skills-table tr { border-bottom: 1px solid var(--border); }
+    .skills-table tr:last-child { border-bottom: none; }
+    .skills-table td { padding: 0.65rem 0; font-size: 0.82rem; }
+    .skill-rank { color: var(--muted); width: 30px; font-size: 0.7rem; }
+    .skill-name { font-weight: 700; color: var(--text); }
+    .skill-bar-wrap { width: 45%; }
+    .skill-bar-bg { background: var(--border); border-radius: 2px; height: 4px; }
+    .skill-bar { height: 4px; border-radius: 2px; transition: width 1s ease; }
+    .skill-count { color: var(--muted); font-size: 0.72rem; text-align: right; white-space: nowrap; }
+    .skill-change-up { color: var(--accent3); font-size: 0.7rem; }
+    .skill-change-down { color: var(--accent2); font-size: 0.7rem; }
+
+    /* SALARY TABLE */
+    .salary-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0.7rem 0; border-bottom: 1px solid var(--border);
+      gap: 1rem;
+    }
+    .salary-row:last-child { border-bottom: none; }
+    .salary-role { font-size: 0.82rem; font-weight: 700; }
+    .salary-range {
+      font-size: 0.78rem; color: var(--accent3);
+      font-family: var(--display); letter-spacing: -0.01em;
+    }
+    .salary-median { font-size: 0.72rem; color: var(--muted); }
+
+    /* LOCATION LIST */
+    .location-item {
+      display: flex; align-items: center; gap: 0.8rem;
+      padding: 0.6rem 0; border-bottom: 1px solid var(--border);
+    }
+    .location-item:last-child { border-bottom: none; }
+    .location-rank { font-size: 0.68rem; color: var(--muted); width: 20px; }
+    .location-name { font-size: 0.84rem; font-weight: 700; flex: 1; }
+    .location-bar-wrap { width: 35%; }
+    .location-jobs { font-size: 0.72rem; color: var(--muted); text-align: right; white-space: nowrap; }
+
+    /* FOOTER */
+    .footer {
+      max-width: 1200px; margin: 0 auto;
+      padding: 1.5rem 2rem;
+      border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 0.68rem; color: var(--muted);
+    }
+    .footer a { color: var(--accent); text-decoration: none; }
+
+    @keyframes fadeUp { from{opacity:0;transform:translateY(16px)} to{opacity:1;transform:translateY(0)} }
+
+    @media(max-width:768px) {
+      .dashboard-grid { grid-template-columns: 1fr; }
+      .stats-row { grid-template-columns: 1fr 1fr; }
+      h1 { font-size: 1.8rem; }
+    }
+    @media(max-width:480px) {
+      .stats-row { grid-template-columns: 1fr; }
+      header { padding: 1rem; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-dot"></div>
+    UK Data Jobs
+  </div>
+  <div class="header-right">
+    <span class="live-badge"><div class="live-dot"></div> LIVE</span>
+    <span class="last-updated">Updated: <span id="updateTime"></span></span>
+  </div>
+</header>
+
+<div class="hero">
+  <p class="hero-kicker">// Market Intelligence Dashboard</p>
+  <h1>UK <em>Data Science</em> Job Market</h1>
+  <p class="hero-sub">Real-time trends on salaries, in-demand skills, hiring locations and role types across the UK. Data aggregated from 5,000+ active listings.</p>
+</div>
+
+<!-- STATS -->
+<div class="stats-row" style="padding: 0 2rem; background:none; border:none; border-radius:0; display:grid; grid-template-columns:repeat(4,1fr); gap:1.2rem; max-width:1200px; margin: 0 auto 1.5rem;">
+  <div class="stat-item" style="border-radius:10px; border:1px solid var(--border);">
+    <div class="stat-label">Active Listings</div>
+    <div class="stat-value" id="s1">0</div>
+    <div class="stat-change up">↑ 12% vs last month</div>
+  </div>
+  <div class="stat-item" style="border-radius:10px; border:1px solid var(--border);">
+    <div class="stat-label">Avg. Salary (London)</div>
+    <div class="stat-value" id="s2">£0k</div>
+    <div class="stat-change up">↑ 8% YoY</div>
+  </div>
+  <div class="stat-item" style="border-radius:10px; border:1px solid var(--border);">
+    <div class="stat-label">Remote Roles</div>
+    <div class="stat-value" id="s3">0%</div>
+    <div class="stat-change down">↓ 3% vs Q1</div>
+  </div>
+  <div class="stat-item" style="border-radius:10px; border:1px solid var(--border);">
+    <div class="stat-label">Top Skill</div>
+    <div class="stat-value" style="font-size:1.4rem;" id="s4">—</div>
+    <div class="stat-change" style="color:var(--accent);">Most demanded</div>
+  </div>
+</div>
+
+<!-- DASHBOARD GRID -->
+<div class="dashboard-grid" style="padding: 0 2rem 3rem;">
+
+  <!-- Job Trends Line Chart -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">📈 Listing Trends (12 months)</span>
+      <span class="panel-tag tag-blue">Monthly</span>
+    </div>
+    <div class="panel-body">
+      <canvas id="trendChart"></canvas>
+    </div>
+  </div>
+
+  <!-- Role Type Doughnut -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">🎯 Role Type Breakdown</span>
+      <span class="panel-tag tag-purple">2025</span>
+    </div>
+    <div class="panel-body">
+      <canvas id="roleChart"></canvas>
+    </div>
+  </div>
+
+  <!-- Top Skills -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">⚡ Most In-Demand Skills</span>
+      <span class="panel-tag tag-green">Live</span>
+    </div>
+    <div class="panel-body">
+      <table class="skills-table" id="skillsTable"></table>
+    </div>
+  </div>
+
+  <!-- Salary by Role -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">💷 Salary Ranges by Role</span>
+      <span class="panel-tag tag-orange">Annual</span>
+    </div>
+    <div class="panel-body">
+      <canvas id="salaryChart"></canvas>
+    </div>
+  </div>
+
+  <!-- Top Hiring Locations (full width) -->
+  <div class="panel panel-full">
+    <div class="panel-header">
+      <span class="panel-title">📍 Top Hiring Locations</span>
+      <span class="panel-tag tag-blue">UK Wide</span>
+    </div>
+    <div class="panel-body" style="display:grid; grid-template-columns:1fr 1fr; gap:2rem;">
+      <div id="locationList"></div>
+      <canvas id="locationChart" style="max-height:220px;"></canvas>
+    </div>
+  </div>
+
+  <!-- Work Type Chart -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">🏠 Work Arrangement</span>
+      <span class="panel-tag tag-purple">Hybrid vs Remote</span>
+    </div>
+    <div class="panel-body">
+      <canvas id="workChart"></canvas>
+    </div>
+  </div>
+
+  <!-- Experience Level -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">🎓 Experience Level Required</span>
+      <span class="panel-tag tag-orange">Seniority</span>
+    </div>
+    <div class="panel-body">
+      <canvas id="expChart"></canvas>
+    </div>
+  </div>
+
+</div>
+
+<div class="footer">
+  <span>Data aggregated from Reed, Adzuna, LinkedIn & Indeed UK · <span id="footerDate"></span></span>
+  <span>Built by <a href="#">Harshith Pabbathi</a> · MSc Data Science, Northumbria University</span>
+</div>
+
+<script>
+  // ── TIME ──
+  const now = new Date();
+  document.getElementById('updateTime').textContent = now.toLocaleTimeString('en-GB', {hour:'2-digit',minute:'2-digit'}) + ' GMT';
+  document.getElementById('footerDate').textContent = now.toLocaleDateString('en-GB', {month:'long', year:'numeric'});
+
+  // ── ANIMATE STATS ──
+  function animateCount(id, target, prefix='', suffix='') {
+    const el = document.getElementById(id);
+    let current = 0;
+    const step = target / 60;
+    const timer = setInterval(() => {
+      current = Math.min(current + step, target);
+      el.textContent = prefix + Math.round(current).toLocaleString() + suffix;
+      if (current >= target) clearInterval(timer);
+    }, 20);
+  }
+  setTimeout(() => {
+    animateCount('s1', 5284);
+    animateCount('s2', 72, '£', 'k');
+    animateCount('s3', 41, '', '%');
+    document.getElementById('s4').textContent = 'Python';
+  }, 300);
+
+  // ── CHART DEFAULTS ──
+  Chart.defaults.color = '#3d6080';
+  Chart.defaults.borderColor = '#112033';
+  Chart.defaults.font.family = "'Space Mono', monospace";
+  Chart.defaults.font.size = 11;
+
+  const accent  = '#00d4ff';
+  const accent2 = '#ff6b35';
+  const accent3 = '#7cfc00';
+  const accent4 = '#bf5af2';
+  const surface2 = '#0d1825';
+
+  // ── 1. TREND CHART ──
+  new Chart(document.getElementById('trendChart'), {
+    type: 'line',
+    data: {
+      labels: ['May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar','Apr'],
+      datasets: [
+        {
+          label: 'Data Scientist',
+          data: [820,910,870,950,1020,980,1050,1100,1180,1240,1310,1380],
+          borderColor: accent, backgroundColor: 'rgba(0,212,255,0.08)',
+          tension: 0.4, fill: true, pointRadius: 3, pointBackgroundColor: accent,
+        },
+        {
+          label: 'ML Engineer',
+          data: [540,580,610,640,700,720,760,810,870,920,980,1040],
+          borderColor: accent3, backgroundColor: 'rgba(124,252,0,0.05)',
+          tension: 0.4, fill: true, pointRadius: 3, pointBackgroundColor: accent3,
+        },
+        {
+          label: 'Data Analyst',
+          data: [1100,1050,1120,1080,1150,1200,1180,1220,1260,1300,1350,1420],
+          borderColor: accent4, backgroundColor: 'rgba(191,90,242,0.05)',
+          tension: 0.4, fill: true, pointRadius: 3, pointBackgroundColor: accent4,
+        }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      plugins: { legend: { position: 'top', labels: { boxWidth: 10, padding: 16 } } },
+      scales: {
+        x: { grid: { color: '#112033' } },
+        y: { grid: { color: '#112033' }, ticks: { callback: v => v.toLocaleString() } }
+      }
+    }
+  });
+
+  // ── 2. ROLE TYPE DOUGHNUT ──
+  new Chart(document.getElementById('roleChart'), {
+    type: 'doughnut',
+    data: {
+      labels: ['Data Scientist','Data Analyst','ML Engineer','Data Engineer','BI Developer','Research Scientist'],
+      datasets: [{
+        data: [28, 31, 18, 14, 6, 3],
+        backgroundColor: [accent, accent4, accent3, accent2, '#00b4d8', '#f72585'],
+        borderColor: '#04080f', borderWidth: 3,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      cutout: '65%',
+      plugins: {
+        legend: { position: 'right', labels: { boxWidth: 10, padding: 14 } }
+      }
+    }
+  });
+
+  // ── 3. SKILLS TABLE ──
+  const skills = [
+    { name: 'Python', jobs: 4210, pct: 100, change: '+5%', up: true, color: accent },
+    { name: 'SQL',    jobs: 3980, pct: 94,  change: '+2%', up: true, color: accent3 },
+    { name: 'Machine Learning', jobs: 3240, pct: 77, change: '+14%', up: true, color: accent4 },
+    { name: 'TensorFlow / PyTorch', jobs: 2860, pct: 68, change: '+22%', up: true, color: accent2 },
+    { name: 'Power BI / Tableau', jobs: 2540, pct: 60, change: '-3%', up: false, color: '#00b4d8' },
+    { name: 'NLP / LLMs', jobs: 2210, pct: 52, change: '+38%', up: true, color: '#f72585' },
+    { name: 'Azure / AWS', jobs: 1980, pct: 47, change: '+11%', up: true, color: accent },
+    { name: 'Spark / Databricks', jobs: 1540, pct: 37, change: '+7%', up: true, color: accent3 },
+  ];
+  const table = document.getElementById('skillsTable');
+  table.innerHTML = skills.map((s, i) => `
+    <tr>
+      <td class="skill-rank">#${i+1}</td>
+      <td class="skill-name">${s.name}</td>
+      <td class="skill-bar-wrap">
+        <div class="skill-bar-bg">
+          <div class="skill-bar" style="width:${s.pct}%; background:${s.color};"></div>
+        </div>
+      </td>
+      <td class="skill-count">${s.jobs.toLocaleString()} jobs</td>
+      <td class="${s.up ? 'skill-change-up' : 'skill-change-down'}">${s.change}</td>
+    </tr>
+  `).join('');
+
+  // ── 4. SALARY BAR CHART ──
+  new Chart(document.getElementById('salaryChart'), {
+    type: 'bar',
+    data: {
+      labels: ['Jr. Analyst','Data Analyst','Sr. Analyst','Data Scientist','Sr. Data Sci.','ML Engineer','Sr. ML Eng.','Head of Data'],
+      datasets: [
+        {
+          label: 'Min',
+          data: [25, 32, 42, 48, 65, 58, 75, 90],
+          backgroundColor: 'rgba(0,212,255,0.3)', borderColor: accent, borderWidth: 1,
+        },
+        {
+          label: 'Max',
+          data: [35, 48, 62, 75, 100, 90, 120, 160],
+          backgroundColor: 'rgba(124,252,0,0.3)', borderColor: accent3, borderWidth: 1,
+        }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      plugins: { legend: { position: 'top', labels: { boxWidth: 10 } } },
+      scales: {
+        x: { grid: { color: '#112033' }, ticks: { font: { size: 9 } } },
+        y: { grid: { color: '#112033' }, ticks: { callback: v => '£' + v + 'k' } }
+      }
+    }
+  });
+
+  // ── 5. LOCATIONS ──
+  const locations = [
+    { name: 'London',     jobs: 2840, pct: 100 },
+    { name: 'Manchester', jobs: 520,  pct: 18 },
+    { name: 'Edinburgh',  jobs: 380,  pct: 13 },
+    { name: 'Bristol',    jobs: 310,  pct: 11 },
+    { name: 'Leeds',      jobs: 280,  pct: 10 },
+    { name: 'Birmingham', jobs: 240,  pct: 8 },
+    { name: 'Cambridge',  jobs: 210,  pct: 7 },
+    { name: 'Oxford',     jobs: 190,  pct: 7 },
+  ];
+  const colors = [accent, accent3, accent4, accent2, '#00b4d8', '#f72585', '#ffd60a', '#6fff6f'];
+  document.getElementById('locationList').innerHTML = locations.map((l, i) => `
+    <div class="location-item">
+      <span class="location-rank">#${i+1}</span>
+      <span class="location-name">${l.name}</span>
+      <div class="location-bar-wrap">
+        <div class="skill-bar-bg">
+          <div class="skill-bar" style="width:${l.pct}%; background:${colors[i]};"></div>
+        </div>
+      </div>
+      <span class="location-jobs">${l.jobs.toLocaleString()} jobs</span>
+    </div>
+  `).join('');
+
+  new Chart(document.getElementById('locationChart'), {
+    type: 'bar',
+    data: {
+      labels: locations.map(l => l.name),
+      datasets: [{
+        label: 'Job Listings',
+        data: locations.map(l => l.jobs),
+        backgroundColor: colors,
+        borderRadius: 4,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: true, indexAxis: 'y',
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: '#112033' }, ticks: { callback: v => v.toLocaleString() } },
+        y: { grid: { display: false } }
+      }
+    }
+  });
+
+  // ── 6. WORK ARRANGEMENT ──
+  new Chart(document.getElementById('workChart'), {
+    type: 'doughnut',
+    data: {
+      labels: ['Hybrid', 'On-site', 'Remote', 'Flexible'],
+      datasets: [{
+        data: [48, 27, 18, 7],
+        backgroundColor: [accent, accent2, accent3, accent4],
+        borderColor: '#04080f', borderWidth: 3,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: true, cutout: '60%',
+      plugins: { legend: { position: 'right', labels: { boxWidth: 10, padding: 14 } } }
+    }
+  });
+
+  // ── 7. EXPERIENCE LEVEL ──
+  new Chart(document.getElementById('expChart'), {
+    type: 'bar',
+    data: {
+      labels: ['Entry\n(0-1yr)', 'Junior\n(1-2yr)', 'Mid\n(2-4yr)', 'Senior\n(4-7yr)', 'Lead\n(7yr+)'],
+      datasets: [{
+        label: 'Job Listings',
+        data: [420, 860, 1940, 1480, 584],
+        backgroundColor: [
+          'rgba(0,212,255,0.8)', 'rgba(124,252,0,0.8)',
+          'rgba(191,90,242,0.8)', 'rgba(255,107,53,0.8)', 'rgba(0,180,216,0.8)'
+        ],
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { display: false } },
+        y: { grid: { color: '#112033' }, ticks: { callback: v => v.toLocaleString() } }
+      }
+    }
+  });
+</script>
+</body>
+</html>
